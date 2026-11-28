@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -21,4 +21,10 @@ def register_student(
     student_data: StudentCreate,
     db: Session = Depends(get_db),
 ):
-    return create_student(db, student_data)
+    try:
+        return create_student(db, student_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional
 from datetime import datetime
 
@@ -6,7 +6,7 @@ from datetime import datetime
 class ComponentScores(BaseModel):
     aptitude: float
     interest: float
-    career: float
+    career: float | None = None
 
 
 class RecommendedProgramResponse(BaseModel):
@@ -17,6 +17,7 @@ class RecommendedProgramResponse(BaseModel):
     compatibility_score: float
     rank: int
     components: ComponentScores
+    matched_skills: list[str] = Field(default_factory=list)
     explanation: Optional[str] = None
 
 
@@ -33,6 +34,7 @@ class RecommendedSchoolResponse(BaseModel):
 class AssessmentResultResponse(BaseModel):
     attempt_id: int
     matrix_version: str
+    recommendation_mode: str
     recommended_programs: list[RecommendedProgramResponse]
     recommended_schools: list[RecommendedSchoolResponse]
 

@@ -33,7 +33,10 @@ def start_attempt(
     db: Session = Depends(get_db),
 ):
     """Create a new assessment attempt for a student."""
-    return create_attempt(db, attempt_data.student_id)
+    try:
+        return create_attempt(db, attempt_data.student_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post(
@@ -65,7 +68,7 @@ def finish_attempt(
     attempt_id: int,
     db: Session = Depends(get_db),
 ):
-    """Complete an assessment attempt and trigger scoring."""
+    """Complete an assessment attempt after validating all active questions."""
     try:
         attempt = complete_attempt(db, attempt_id)
         responses = get_attempt_responses(db, attempt_id)

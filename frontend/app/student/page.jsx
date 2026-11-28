@@ -1,9 +1,9 @@
 "use client";
 
-import { useContext, useState, useEffect } from "react";
+import { useContext, useState, useEffect, useCallback } from "react";
 import { StudentContext } from "@/context/StudentContext";
 import { useRouter } from "next/navigation";
-import { getInterests } from "@/services/api";
+import { getInterests, getCachedInterests, prefetchInterests } from "@/services/api";
 import ThinkerLogo from "@/components/ThinkerLogo";
 
 const CAREER_OPTIONS = [
@@ -23,28 +23,50 @@ export default function StudentPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [interests, setInterests] = useState([]);
+  const [isLoadingInterests, setIsLoadingInterests] = useState(true);
+  const [interestLoadError, setInterestLoadError] = useState("");
   const [selectedInterests, setSelectedInterests] = useState([]);
   const [otherInterestInput, setOtherInterestInput] = useState("");
   const [otherInterests, setOtherInterests] = useState([]);
 
-  // Fetch interests on mount
-  useEffect(() => {
-    getInterests()
-      .then((data) => setInterests(data))
-      .catch(() => setErrorMessage("Failed to load interests. Please refresh."));
+  const loadInterests = useCallback(async () => {
+    setIsLoadingInterests(true);
+    setInterestLoadError("");
+    try {
+      const data = await getInterests({ refresh: true });
+      setInterests(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setInterestLoadError(error.message || "Could not load interest options.");
+      setInterests([]);
+    } finally {
+      setIsLoadingInterests(false);
+    }
   }, []);
+
+  useEffect(() => {
+    let isActive = true;
+    const cachedInterests = getCachedInterests();
+
+    if (cachedInterests !== null) {
+      setInterests(cachedInterests);
+      setIsLoadingInterests(false);
+      void prefetchInterests().then((freshInterests) => {
+        if (isActive && freshInterests.length) setInterests(freshInterests);
+      });
+    } else {
+      loadInterests();
+    }
+
+    return () => {
+      isActive = false;
+    };
+  }, [loadInterests]);
 
   const handleNext = () => {
     setErrorMessage("");
 
     if (step === 1) {
-      if (!student.fullName.trim()) {
-        setErrorMessage("Please enter your full name.");
-        return;
-      }
       setStep(2);
-    } else if (step === 2) {
-      setStep(3);
     }
   };
 
@@ -89,12 +111,12 @@ export default function StudentPage() {
         ...otherInterests.map((other_interest) => ({ other_interest })),
       ];
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/students/`, {
+      const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+      const response = await fetch(`${apiBaseUrl}/students/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          full_name: student.fullName.trim(),
-          email: student.email.trim() || null,
+          full_name: student.fullName.trim() || "Student",
           preferred_career: student.preferredCareer || null,
           interests: interestsPayload,
         }),
@@ -123,7 +145,7 @@ export default function StudentPage() {
     }
   };
 
-  const totalSteps = 3;
+  const totalSteps = 2;
 
   return (
     <main className="relative flex min-h-screen items-center justify-center bg-linear-to-r from-[#cdffd8] to-[#94b9ff] px-6 py-24">
@@ -157,65 +179,16 @@ export default function StudentPage() {
       <div className="w-full max-w-2xl rounded-2xl bg-[#fffdf2] px-7 py-10 shadow-sm md:px-10 md:py-12">
         {/* HEADING */}
         <h2 className="text-3xl font-bold text-[#111827] md:text-4xl">
-          Let's set up your profile
+          Let&apos;s set up your profile
         </h2>
 
         <p className="mt-2 text-sm font-medium text-[#111827]">
-          Tell us a little about yourself so we can personalize your
-          assessment and recommendations.
+          Choose your interests and career preference to personalize your assessment and recommendations.
         </p>
 
-        {/* STEP 1: BASIC INFO */}
+        {/* STEP 1: PREFERRED CAREER */}
         {step === 1 && (
           <div className="mt-8 space-y-5" data-step={1}>
-            {/* FULL NAME */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#111827]">
-                Full Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                className="w-full rounded-full border border-gray-400 bg-transparent px-5 py-3 text-sm outline-none transition focus:border-[#2F4385]"
-                placeholder="Enter your full name"
-                value={student.fullName}
-                onChange={(e) =>
-                  setStudent((currentStudent) => ({
-                    ...currentStudent,
-                    fullName: e.target.value,
-                  }))
-                }
-                autoFocus
-              />
-            </div>
-
-            {/* EMAIL */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#111827]">
-                Email Address
-                <span className="ml-2 font-normal text-gray-500">(Optional)</span>
-              </label>
-              <input
-                type="email"
-                className="w-full rounded-full border border-gray-400 bg-transparent px-5 py-3 text-sm outline-none transition focus:border-[#2F4385]"
-                placeholder="Enter your email address"
-                value={student.email}
-                onChange={(e) =>
-                  setStudent((currentStudent) => ({
-                    ...currentStudent,
-                    email: e.target.value,
-                  }))
-                }
-              />
-              <p className="mt-2 text-xs text-gray-500">
-                You can leave this blank if you don't want to provide an email.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 2: PREFERRED CAREER */}
-        {step === 2 && (
-          <div className="mt-8 space-y-5" data-step={2}>
             <p className="text-sm text-gray-600">
               What career path interests you most? This helps us tailor your recommendations.
             </p>
@@ -241,20 +214,20 @@ export default function StudentPage() {
               ))}
             </div>
             <p className="mt-2 text-xs text-gray-500 text-center">
-              Select one option. You can choose "None / Not sure" if undecided.
+              Select one option. You can choose &quot;None / Not sure&quot; if undecided.
             </p>
           </div>
         )}
 
-        {/* STEP 3: INTERESTS */}
-        {step === 3 && (
-          <div className="mt-8 space-y-5" data-step={3}>
+        {/* STEP 2: INTERESTS */}
+        {step === 2 && (
+          <div className="mt-8 space-y-5" data-step={2}>
             <p className="text-sm text-gray-600">
               Select your interests (multiple allowed). These help match you with programs.
             </p>
 
             {/* Predefined Interests */}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2" aria-live="polite">
               {interests.map((interest) => (
                 <button
                   key={interest.id}
@@ -269,6 +242,22 @@ export default function StudentPage() {
                   {interest.name}
                 </button>
               ))}
+              {isLoadingInterests && (
+                <p className="w-full text-sm text-gray-500">Loading interest options…</p>
+              )}
+              {!isLoadingInterests && interestLoadError && (
+                <div className="w-full rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  <p>{interestLoadError}</p>
+                  <button type="button" onClick={loadInterests} className="mt-2 font-semibold underline">
+                    Try again
+                  </button>
+                </div>
+              )}
+              {!isLoadingInterests && !interestLoadError && interests.length === 0 && (
+                <p className="w-full text-sm text-amber-700">
+                  No interest options are available yet. Start the backend and load its interest data, then try again.
+                </p>
+              )}
             </div>
 
             {/* Other Interest Input */}

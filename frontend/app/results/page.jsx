@@ -1,12 +1,39 @@
 "use client";
 
-import { useContext, useState, useEffect, useRef } from "react";
+import { useContext, useState, useEffect } from "react";
 import { StudentContext } from "@/context/StudentContext";
 import { useRouter } from "next/navigation";
 import { getResults } from "@/services/api";
 import ThinkerLogo from "@/components/ThinkerLogo";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+function ScoreRing({ score }) {
+  const safeScore = Math.max(0, Math.min(100, Number(score) || 0));
+  const radius = 43;
+  const circumference = 2 * Math.PI * radius;
+
+  return (
+    <svg viewBox="0 0 112 112" className="h-32 w-32" role="img" aria-label={`${safeScore}% fit score`}>
+      <circle cx="56" cy="56" r={radius} fill="none" stroke="#e4e7ec" strokeWidth="13" />
+      <circle
+        cx="56"
+        cy="56"
+        r={radius}
+        fill="none"
+        stroke="#5b9cff"
+        strokeWidth="13"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - safeScore / 100)}
+        transform="rotate(-90 56 56)"
+      />
+      <text x="56" y="62" textAnchor="middle" className="fill-[#111827] text-[21px] font-bold">
+        {Math.round(safeScore)}%
+      </text>
+    </svg>
+  );
+}
 
 export default function ResultsPage() {
   const { student, attemptId, clearData } = useContext(StudentContext);
@@ -23,10 +50,6 @@ export default function ResultsPage() {
   const [emailStatus, setEmailStatus] = useState(null); // null, "success", "error"
   const [emailMessage, setEmailMessage] = useState("");
 
-  // Loading animation refs for minimum 10 second display
-  const loadingStartTime = useRef(Date.now());
-  const [showLoading, setShowLoading] = useState(true);
-
   // Fetch results on mount
   useEffect(() => {
     if (!student.studentId || !attemptId) {
@@ -34,29 +57,19 @@ export default function ResultsPage() {
       return;
     }
 
-    loadingStartTime.current = Date.now();
-    setShowLoading(true);
-    setIsLoading(true);
-
     const fetchResults = async () => {
       try {
-        const data = await getResults(attemptId, schoolFilter === "All" ? null : schoolFilter);
+        const data = await getResults(attemptId);
         setResults(data);
       } catch (error) {
         setErrorMessage(error.message || "Failed to load results. Please try again.");
       } finally {
         setIsLoading(false);
-        // Ensure minimum 10 second loading display
-        const elapsed = Date.now() - loadingStartTime.current;
-        const remainingTime = Math.max(0, 10000 - elapsed);
-        setTimeout(() => {
-          setShowLoading(false);
-        }, remainingTime);
       }
     };
 
     fetchResults();
-  }, [student.studentId, attemptId, schoolFilter, router]);
+  }, [student.studentId, attemptId, router]);
 
   // Filter schools by type
   const filteredSchools = results?.recommended_schools?.filter((school) => {
@@ -111,8 +124,7 @@ export default function ResultsPage() {
     }
   };
 
-  // Show loading animation for minimum 10 seconds
-  if (showLoading) {
+  if (isLoading) {
     return (
       <main className="min-h-screen bg-linear-to-r from-[#cdffd8] to-[#94b9ff] flex items-center justify-center py-16">
         <div className="text-center">
@@ -157,7 +169,7 @@ export default function ResultsPage() {
               </svg>
             </div>
             <p className="text-lg text-gray-600 font-medium">Generating your recommendations...</p>
-            <p className="text-sm text-gray-400">This may take up to 10 seconds while our AI analyzes your responses</p>
+            <p className="text-sm text-gray-400">Loading your course and school recommendations…</p>
             {/* Progress bar */}
             <div className="w-64 h-2 bg-gray-200 rounded-full overflow-hidden mt-4">
               <div
@@ -210,95 +222,125 @@ export default function ResultsPage() {
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-4xl font-bold text-[#111827]">Assessment Completed</h1>
+            <h1 className="text-4xl font-bold text-[#111827]">Your Course Matches</h1>
             <p className="text-gray-600 mt-1">
-              Based on your assessment, our AI generated personalized recommendations.
+              Course suggestions first, then schools that offer them.
             </p>
           </div>
           <ThinkerLogo />
         </div>
 
-        {/* Best Recommendation */}
-        {topProgram && (
-          <div className="mb-10 bg-gradient-to-r from-[#283d7a] to-[#50505A] rounded-2xl p-8 text-white shadow-lg">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-              <div>
-                <p className="text-sm opacity-80 uppercase tracking-wide">Your Best Match</p>
-                <h2 className="text-3xl md:text-4xl font-bold mt-1">{topProgram.program_name}</h2>
-                <p className="mt-2 opacity-90">{topProgram.description}</p>
-                <p className="mt-4 text-sm opacity-80">
-                  {topProgram.explanation}
-                </p>
-              </div>
-              <div className="flex flex-col items-center md:items-end gap-2">
-                <p className="text-sm opacity-80">Compatibility Score</p>
-                <div className="text-6xl md:text-7xl font-extrabold">
-                  {topProgram.compatibility_score}%
-                </div>
-                <div className="flex gap-4 text-xs opacity-80 mt-2">
-                  <span>Aptitude: {topProgram.components.aptitude}%</span>
-                  <span>Interest: {topProgram.components.interest}%</span>
-                  <span>Career: {topProgram.components.career}%</span>
-                </div>
-              </div>
-            </div>
+        {results.recommendation_mode === "provisional_ai" && (
+          <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            These course matches are provisional AI guidance based on your assessment and the available program descriptions. They are not counselor-validated. Confirm course details and admissions requirements with each school.
           </div>
         )}
 
-        {/* Other Recommended Programs */}
-        {otherPrograms.length > 0 && (
-          <div className="mb-10">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-[#111827]">Other Recommended Programs</h2>
-              <p className="text-sm text-gray-500">Sorted by compatibility score</p>
-            </div>
-
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {otherPrograms.map((program) => (
-                <div
-                  key={program.academic_program_id}
-                  className="bg-white rounded-xl p-6 shadow-sm border border-gray-100 hover:shadow-md transition"
-                >
-                  <h3 className="font-bold text-xl text-[#111827]">{program.program_name}</h3>
-                  <p className="text-sm text-gray-500 mt-1">{program.degree_level}</p>
-
-                  <div className="mt-4">
-                    <div className="flex justify-between text-sm mb-1">
-                      <span className="text-gray-600">Compatibility</span>
-                      <span className="font-bold text-[#283d7a]">{program.compatibility_score}%</span>
+        {topProgram && (
+          <section className="mb-10 rounded-3xl bg-[#fffbed] p-6 shadow-lg sm:p-9">
+            <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
+              <div>
+                <p className="text-sm font-semibold text-gray-600">
+                  {results.recommendation_mode === "provisional_ai" ? "Provisional Top Recommendation" : "Your Top Recommendation"}
+                </p>
+                <div className="mt-1 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <h2 className="text-3xl font-bold leading-tight text-[#111827] sm:text-4xl">
+                      {topProgram.program_name}
+                    </h2>
+                    <p className="mt-2 text-sm text-gray-600">{topProgram.degree_level}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-4">
+                    <div>
+                      <p className="text-sm font-medium text-gray-600">
+                        {results.recommendation_mode === "provisional_ai" ? "AI fit score" : "Compatibility score"}
+                      </p>
+                      <p className="text-5xl font-extrabold tracking-tight text-[#111827]">
+                        {topProgram.compatibility_score}%
+                      </p>
                     </div>
-                    <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#00a8e8] transition-all duration-500"
-                        style={{ width: `${program.compatibility_score}%` }}
-                      />
+                    <ScoreRing score={topProgram.compatibility_score} />
+                  </div>
+                </div>
+
+                {topProgram.description && (
+                  <p className="mt-5 max-w-2xl text-sm leading-relaxed text-gray-600">
+                    {topProgram.description}
+                  </p>
+                )}
+
+                <div className="mt-7">
+                  <h3 className="font-semibold text-gray-700">Why this course?</h3>
+                  {topProgram.explanation && (
+                    <p className="mt-2 text-sm leading-relaxed text-[#111827]">
+                      {topProgram.explanation}
+                    </p>
+                  )}
+                  {topProgram.matched_skills?.length > 0 && (
+                    <div className="mt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        {results.recommendation_mode === "provisional_ai" ? "Your strongest assessed skills" : "Relevant assessed skills"}
+                      </p>
+                      <ul className="mt-2 space-y-2">
+                        {topProgram.matched_skills.map((skill) => (
+                          <li key={skill} className="flex items-center gap-2 text-sm font-medium text-[#111827]">
+                            <span className="text-xl leading-none text-[#5b9cff]">✓</span>
+                            {skill}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-6 flex flex-wrap gap-2 text-xs font-semibold text-[#283d7a]">
+                  <span className="rounded-full bg-blue-50 px-3 py-2">Aptitude {topProgram.components.aptitude}%</span>
+                  <span className="rounded-full bg-blue-50 px-3 py-2">Interest {topProgram.components.interest}%</span>
+                  {topProgram.components.career != null && (
+                    <span className="rounded-full bg-blue-50 px-3 py-2">Career {topProgram.components.career}%</span>
+                  )}
+                </div>
+              </div>
+
+              <aside className="border-t border-gray-200 pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+                <h3 className="text-sm font-semibold text-gray-600">Alternative Recommendations</h3>
+                {otherPrograms.length > 0 ? (
+                  <ol className="mt-3 space-y-3">
+                    {otherPrograms.slice(0, 3).map((program, index) => (
+                      <li key={program.academic_program_id} className="flex items-start gap-3">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-600 text-xs font-bold text-white">
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 text-sm font-medium text-[#111827]">
+                          {program.program_name}
+                        </span>
+                        <span className="shrink-0 text-sm font-extrabold text-[#283d7a]">
+                          {program.compatibility_score}%
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-3 text-sm text-gray-500">No alternative courses were returned.</p>
+                )}
+
+                <div className="mt-8 border-t border-gray-200 pt-5">
+                  <h3 className="text-sm font-semibold text-gray-600">Career direction</h3>
+                  <div className="mt-3 flex items-center gap-3">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-2xl text-[#283d7a]" aria-hidden="true">
+                      ↗
+                    </span>
+                    <div>
+                      <p className="font-semibold text-[#111827]">
+                        {student.preferredCareer || "Still exploring"}
+                      </p>
+                      <p className="text-xs text-gray-500">Your selected career preference</p>
                     </div>
                   </div>
-
-                  <details className="mt-4">
-                    <summary className="text-sm text-gray-600 cursor-pointer hover:text-[#283d7a]">
-                      Show score breakdown
-                    </summary>
-                    <div className="mt-2 space-y-1 text-sm text-gray-700">
-                      <div className="flex justify-between">
-                        <span>Aptitude</span>
-                        <span className="font-medium">{program.components.aptitude}%</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Interest</span>
-                        <span className="font-medium">{program.components.interest}%</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Career</span>
-                        <span className="font-medium">{program.components.career}%</span>
-                      </div>
-                    </div>
-                    <p className="mt-2 text-xs text-gray-500 italic">{program.explanation}</p>
-                  </details>
                 </div>
-              ))}
+              </aside>
             </div>
-          </div>
+          </section>
         )}
 
         {/* Recommended Schools with Filter */}

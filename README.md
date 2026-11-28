@@ -1,38 +1,32 @@
-\# AI-Based Course and School Recommendation System
+# AI-Based Course and School Recommendation System
 
+A student-centered academic program and school recommendation system for
+upcoming first-year university students in Muntinlupa City.
 
+## Technology Stack
 
-A student-centered academic program and school recommendation
+- Frontend: Next.js and React, using JSX
+- Backend: Python and FastAPI
+- Database: PostgreSQL
+- ORM: SQLAlchemy
+- Migrations: Alembic
+- Containerization: Docker
 
-system for upcoming first-year university students in Muntinlupa City.
+## Project Structure
 
+- `frontend/`: Student-facing Next.js application
+- `backend/app/routes/`: FastAPI route modules and route registry
+- `backend/app/services/`: Assessment, scoring, recommendation, and email logic
+- `backend/app/models/`: SQLAlchemy database models
+- `backend/migrations/`: Alembic migration history
 
+## Development
 
-\## Technology Stack
+Use npm for the frontend. From `frontend/`, run `npm ci` once and then
+`npm run dev` to start the site at `http://localhost:3000`.
 
-
-
-\- Frontend: Next.js and React
-
-\- Backend: Python and Flask
-
-\- Database: PostgreSQL
-
-\- ORM: SQLAlchemy
-
-\- Containerization: Docker
-
-\- Version Control: Git
-
-
-
-\## Project Structure
-
-
-
-\- frontend: Student-facing web application
-
-\- backend: REST API and recommendation engine
-
-\- docs: Technical documentation and research materials
+The backend database can be started from `backend/` with
+`docker compose up -d`. Configure `backend/.env` from `.env.example`, install
+`backend/requirements.txt`, apply migrations with `alembic upgrade head`, and
+start the API from `backend/` with `python run.py` (default port 8000).
 

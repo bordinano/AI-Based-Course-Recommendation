@@ -23,7 +23,7 @@ class ResponseInput(BaseModel):
 
 
 class ResponsesSubmit(BaseModel):
-    responses: list[ResponseInput]
+    responses: list[ResponseInput] = Field(min_length=1)
 
 
 class ResponseRecord(BaseModel):

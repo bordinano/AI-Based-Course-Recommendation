@@ -4,7 +4,11 @@ from pydantic import BaseModel, EmailStr
 
 from app.database import get_db
 from app.schemas.result import AssessmentResultResponse
-from app.services.recommendation import get_recommendation_results
+from app.services.recommendation import (
+    RecommendationConfigurationError,
+    generate_recommendations,
+    get_recommendation_results,
+)
 from app.services.email import send_results_email as send_email_service
 from app.models.assessment_attempt import AssessmentAttempt
 from app.models.student import Student
@@ -18,6 +22,45 @@ router = APIRouter(
 
 class SendResultsRequest(BaseModel):
     email: EmailStr
+
+
+def _get_or_generate_results(
+    db: Session,
+    attempt_id: int,
+    school_type_filter: str | None = None,
+) -> dict:
+    attempt = (
+        db.query(AssessmentAttempt)
+        .filter(AssessmentAttempt.id == attempt_id)
+        .first()
+    )
+    if not attempt:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Assessment attempt not found",
+        )
+    if attempt.status != "completed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Complete the assessment before requesting recommendations",
+        )
+
+    results = get_recommendation_results(db, attempt_id, school_type_filter)
+    if results is None:
+        try:
+            generate_recommendations(db, attempt_id)
+        except RecommendationConfigurationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+        results = get_recommendation_results(db, attempt_id, school_type_filter)
+    if results is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Recommendations could not be generated",
+        )
+    return results
 
 
 @router.get(
@@ -35,13 +78,7 @@ def get_assessment_results(
     Optional query parameter:
     - school_type: Filter schools by "Public" or "Private"
     """
-    results = get_recommendation_results(db, attempt_id, school_type)
-    if not results:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Results not found for this attempt"
-        )
-    return results
+    return _get_or_generate_results(db, attempt_id, school_type)
 
 
 @router.post(
@@ -57,12 +94,7 @@ def send_results_email(
     Send assessment results to the provided email address.
     """
     # Verify the attempt exists and has results
-    results = get_recommendation_results(db, attempt_id)
-    if not results:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Results not found for this attempt"
-        )
+    results = _get_or_generate_results(db, attempt_id)
 
     # Get student name for personalized email
     attempt = db.query(AssessmentAttempt).filter(AssessmentAttempt.id == attempt_id).first()

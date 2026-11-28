@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 export default function AdminSidebar() {
+  const router = useRouter();
+
   return (
 
     <aside className="w-72 bg-green-700 text-white min-h-screen p-8">
@@ -76,7 +79,7 @@ export default function AdminSidebar() {
         <button
           type="button"
           onClick={() => {
-            window.location.href = "/admin/login";
+            router.push("/admin/login");
           }}
           className="block w-full text-left hover:text-green-200"
         >

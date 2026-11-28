@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Seed script for assessment questions (10 per skill category = 60 total)."""
+"""Seed script for assessment questions (5 per skill category = 30 total)."""
 import sys
 import os
 
@@ -11,7 +11,7 @@ from app.database import SessionLocal
 from app.models import SkillCategory, AssessmentQuestion
 
 
-# 60 questions: 10 per category
+# 30 active questions: 5 per category
 # Based on standard aptitude assessment domains
 QUESTIONS_BY_CATEGORY = {
     "Analytical and Logical Skills": [
@@ -94,13 +94,30 @@ def seed_questions(db: Session) -> None:
     categories = db.query(SkillCategory).order_by(SkillCategory.id).all()
     category_map = {c.name: c for c in categories}
 
+    if not category_map:
+        print("No skill categories found. Run scripts/seed_skill_categories.py first.")
+        return
+
     total_added = 0
+    total_deactivated = 0
 
     for category_name, questions in QUESTIONS_BY_CATEGORY.items():
         category = category_map.get(category_name)
         if not category:
             print(f"Warning: Category '{category_name}' not found in database")
             continue
+
+        selected_texts = set(questions[:5])
+        bank_texts = set(questions)
+        for existing_question in db.query(AssessmentQuestion).filter(
+            AssessmentQuestion.category_id == category.id
+        ):
+            if existing_question.question_text in bank_texts:
+                should_be_active = existing_question.question_text in selected_texts
+                if existing_question.is_active != should_be_active:
+                    existing_question.is_active = should_be_active
+                    if not should_be_active:
+                        total_deactivated += 1
 
         # Check existing questions for this category
         existing_texts = {
@@ -110,7 +127,7 @@ def seed_questions(db: Session) -> None:
             .all()
         }
 
-        for i, question_text in enumerate(questions, 1):
+        for question_text in questions[:5]:
             if question_text not in existing_texts:
                 question = AssessmentQuestion(
                     category_id=category.id,
@@ -122,11 +139,14 @@ def seed_questions(db: Session) -> None:
             else:
                 print(f"  Skipping existing: {question_text[:50]}...")
 
-    if total_added:
+    if total_added or total_deactivated:
         db.commit()
-        print(f"Seeded {total_added} new assessment questions")
+        print(
+            f"Seeded {total_added} new assessment questions; "
+            f"deactivated {total_deactivated} extra questions"
+        )
     else:
-        print("All assessment questions already exist")
+        print("Assessment questions already match the five-question setup.")
 
 
 if __name__ == "__main__":
