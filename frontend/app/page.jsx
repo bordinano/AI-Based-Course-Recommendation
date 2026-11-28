@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect } from "react";
+import { prefetchInterests } from "@/services/api";
 import Navbar from "../components/Navbar";
 import Hero from "../components/Hero";
 import Features from "../components/Features";
@@ -9,6 +10,10 @@ import AssessmentCategories from "../components/AssessmentCategories";
 import Footer from "@/components/Footer";
 
 export default function Home() {
+  useEffect(() => {
+    void prefetchInterests();
+  }, []);
+
   return (  
     <>
       <Navbar />

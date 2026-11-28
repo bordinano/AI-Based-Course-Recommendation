@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     SENDGRID_API_KEY: str = ""
     SENDGRID_FROM: str = "noreply@munrecs.local"
 
+    AI_API_KEY: str = ""
+    AI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    AI_MODEL: str = "gemini-3.1-flash-lite"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

@@ -1,4 +1,28 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const INTERESTS_CACHE_KEY = "munrecs.interests.v1";
+let interestOptionsCache = null;
+let interestOptionsRequest = null;
+
+export function getCachedInterests() {
+  if (interestOptionsCache !== null) return interestOptionsCache;
+  if (typeof window === "undefined") return null;
+
+  try {
+    const cached = JSON.parse(window.sessionStorage.getItem(INTERESTS_CACHE_KEY) || "null");
+    if (Array.isArray(cached)) {
+      interestOptionsCache = cached;
+      return cached;
+    }
+  } catch {
+    try {
+      window.sessionStorage.removeItem(INTERESTS_CACHE_KEY);
+    } catch {
+      // Browser storage is optional; the API request remains available.
+    }
+  }
+
+  return null;
+}
 
 class ApiError extends Error {
   constructor(message, status, details) {
@@ -31,9 +55,32 @@ export async function registerStudent(studentData) {
   return handleResponse(response);
 }
 
-export async function getInterests() {
-  const response = await fetch(`${API_BASE_URL}/interests/`);
-  return handleResponse(response);
+export async function getInterests({ refresh = false } = {}) {
+  const cached = getCachedInterests();
+  if (!refresh && cached !== null) return cached;
+  if (interestOptionsRequest) return interestOptionsRequest;
+
+  interestOptionsRequest = (async () => {
+    const response = await fetch(`${API_BASE_URL}/interests/`);
+    const data = await handleResponse(response);
+    interestOptionsCache = Array.isArray(data) ? data : [];
+    try {
+      window.sessionStorage.setItem(INTERESTS_CACHE_KEY, JSON.stringify(interestOptionsCache));
+    } catch {
+      // Keep the in-memory cache when browser storage is unavailable.
+    }
+    return interestOptionsCache;
+  })();
+
+  try {
+    return await interestOptionsRequest;
+  } finally {
+    interestOptionsRequest = null;
+  }
+}
+
+export function prefetchInterests() {
+  return getInterests({ refresh: true }).catch(() => getCachedInterests() || []);
 }
 
 export async function getAssessmentQuestions() {

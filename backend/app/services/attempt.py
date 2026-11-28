@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -6,11 +6,16 @@ from app.models.assessment_attempt import AssessmentAttempt
 from app.models.student_response import StudentResponse
 from app.models.assessment_question import AssessmentQuestion
 from app.models.answer_option import AnswerOption
-from app.services.recommendation import generate_recommendations
+from app.models.student import Student
+from app.services.assessment import get_active_assessment_questions
 
 
 def create_attempt(db: Session, student_id: int) -> AssessmentAttempt:
     """Create a new assessment attempt for a student."""
+    student = db.query(Student.id).filter(Student.id == student_id).first()
+    if not student:
+        raise ValueError("Student not found")
+
     attempt = AssessmentAttempt(
         student_id=student_id,
         status="in_progress",
@@ -83,25 +88,35 @@ def submit_responses(
 
 
 def complete_attempt(db: Session, attempt_id: int) -> AssessmentAttempt:
-    """Mark an attempt as completed and generate recommendations."""
+    """Complete an attempt only after every active question is answered."""
     attempt = get_attempt(db, attempt_id)
     if not attempt:
         raise ValueError("Attempt not found")
     if attempt.status != "in_progress":
         raise ValueError("Attempt is not in progress")
 
+    active_question_ids = {
+        question.id for question in get_active_assessment_questions(db)
+    }
+    if not active_question_ids:
+        raise ValueError("No active assessment questions are configured")
+
+    answered_question_ids = {
+        question_id
+        for (question_id,) in db.query(StudentResponse.question_id)
+        .filter(StudentResponse.attempt_id == attempt_id)
+        .all()
+    }
+    missing_count = len(active_question_ids - answered_question_ids)
+    if missing_count:
+        raise ValueError(
+            f"Assessment is incomplete: {missing_count} active question(s) are unanswered"
+        )
+
     attempt.status = "completed"
-    attempt.completed_at = datetime.utcnow()
+    attempt.completed_at = datetime.now(UTC)
     db.commit()
     db.refresh(attempt)
-
-    # Generate recommendations
-    try:
-        generate_recommendations(db, attempt_id)
-    except Exception as e:
-        # Log error but don't fail the completion
-        print(f"Warning: Failed to generate recommendations for attempt {attempt_id}: {e}")
-
     return attempt
 
 

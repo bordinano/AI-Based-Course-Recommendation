@@ -20,7 +20,7 @@ export default function AssessmentPage() {
 
         <div>
           <h1 className="text-4xl font-bold text-green-700">
-            Welcome{student.fullName ? `, ${student.fullName}` : ""}!
+            Welcome!
           </h1>
 
           <p className="mt-3 text-gray-600">
@@ -47,7 +47,7 @@ export default function AssessmentPage() {
           </div>
 
           <div className="p-3 border rounded-lg">
-            • Your information will remain confidential.
+            Skill scores and preferences may be sent to the configured AI provider for provisional course matches or explanations. Your name and email are not included in those requests.
           </div>
 
         </div>

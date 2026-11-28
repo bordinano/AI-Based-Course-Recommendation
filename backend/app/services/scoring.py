@@ -59,9 +59,17 @@ def calculate_aptitude_scores(db: Session, attempt_id: int) -> dict[int, float]:
 
 
 def get_active_matrix_version(db: Session):
-    """Get the currently active scoring matrix version."""
+    """Get the active counselor-approved scoring matrix, if one exists."""
     from app.models.scoring_matrix import ScoringMatrixVersion
-    return db.query(ScoringMatrixVersion).filter(ScoringMatrixVersion.is_active == True).first()
+
+    return (
+        db.query(ScoringMatrixVersion)
+        .filter(
+            ScoringMatrixVersion.is_active.is_(True),
+            ScoringMatrixVersion.is_approved.is_(True),
+        )
+        .first()
+    )
 
 
 def calculate_interest_scores(
@@ -77,49 +85,44 @@ def calculate_interest_scores(
     from app.models.scoring_matrix import InterestWeight
     from app.models.academic_program import AcademicProgram
 
-    # Get student's interests
+    """Score explicit student interests against counselor mappings.
+
+    "Other" free-text entries are deliberately excluded until a counselor
+    maps them; they must not create a fabricated compatibility bonus.
+    """
+    from collections import defaultdict
+
     student_interests = db.query(StudentInterest).filter(
         StudentInterest.student_id == student_id
     ).all()
 
-    interest_ids = [si.interest_id for si in student_interests if si.interest_id is not None]
-    other_interests = [si.other_interest for si in student_interests if si.other_interest]
+    interest_ids = {
+        si.interest_id for si in student_interests if si.interest_id is not None
+    }
 
     # Get interest weights for this matrix version
     weights = db.query(InterestWeight).filter(
         InterestWeight.matrix_version_id == matrix_version_id
     ).all()
 
-    # Calculate raw scores per program
-    program_scores: dict[int, float] = defaultdict(float)
+    matched_weights: dict[int, float] = defaultdict(float)
+    total_weights: dict[int, float] = defaultdict(float)
     for weight in weights:
+        total_weights[weight.academic_program_id] += weight.weight
         if weight.interest_id in interest_ids:
-            program_scores[weight.academic_program_id] += weight.weight
+            matched_weights[weight.academic_program_id] += weight.weight
 
-    # Custom "Other" interests: distribute equally or use keyword matching
-    # For now, give a small bonus to all programs for each custom interest
-    if other_interests:
-        for program_id in program_scores:
-            program_scores[program_id] += len(other_interests) * 0.01
-
-    # Normalize to 0-100 (min-max across programs)
-    if program_scores:
-        min_score = min(program_scores.values())
-        max_score = max(program_scores.values())
-        if max_score > min_score:
-            for pid in program_scores:
-                program_scores[pid] = round(
-                    ((program_scores[pid] - min_score) / (max_score - min_score)) * 100, 2
-                )
-        else:
-            for pid in program_scores:
-                program_scores[pid] = 50.0
-
-    # Ensure all active programs have a score
+    # Return direct weighted coverage for each active program. This preserves
+    # the meaning of a zero match and avoids ranking by sample-dependent min/max.
     all_programs = db.query(AcademicProgram.id).filter(AcademicProgram.is_active == True).all()
+    program_scores: dict[int, float] = {}
     for (pid,) in all_programs:
-        if pid not in program_scores:
-            program_scores[pid] = 0.0
+        denominator = total_weights.get(pid, 0.0)
+        program_scores[pid] = (
+            round(100 * matched_weights.get(pid, 0.0) / denominator, 2)
+            if denominator > 0
+            else 0.0
+        )
 
     return program_scores
 
@@ -129,10 +132,7 @@ def calculate_career_scores(
     student_id: int,
     matrix_version_id: int,
 ) -> dict[int, float]:
-    """
-    Calculate career compatibility scores for each academic program.
-    Returns dict of program_id -> normalized score (0-100).
-    """
+    """Score a preferred career using explicit counselor mappings only."""
     from app.models.student import Student
     from app.models.scoring_matrix import CareerWeight
     from app.models.academic_program import AcademicProgram
@@ -148,44 +148,24 @@ def calculate_career_scores(
         CareerWeight.matrix_version_id == matrix_version_id
     ).all()
 
-    program_scores: dict[int, float] = defaultdict(float)
+    if not preferred_career:
+        return {}
 
-    if preferred_career:
-        # Match exact career name
-        for weight in weights:
-            if weight.career_name.lower() == preferred_career.lower():
-                program_scores[weight.academic_program_id] += weight.weight
-    else:
-        # "None/Not sure" - neutral weight for all
-        # Use "None" career weights if available, otherwise equal distribution
-        none_weights = [w for w in weights if w.career_name.lower() == "none"]
-        if none_weights:
-            for weight in none_weights:
-                program_scores[weight.academic_program_id] += weight.weight
-        else:
-            # Equal distribution
-            programs = db.query(AcademicProgram.id).filter(AcademicProgram.is_active == True).all()
-            equal_weight = 1.0 / len(programs) if programs else 0
-            for (pid,) in programs:
-                program_scores[pid] = equal_weight
+    preferred_key = preferred_career.strip().casefold()
+    matched_weights: dict[int, float] = defaultdict(float)
+    total_weights: dict[int, float] = defaultdict(float)
+    for weight in weights:
+        total_weights[weight.academic_program_id] += weight.weight
+        if weight.career_name.strip().casefold() == preferred_key:
+            matched_weights[weight.academic_program_id] += weight.weight
 
-    # Normalize to 0-100
-    if program_scores:
-        min_score = min(program_scores.values())
-        max_score = max(program_scores.values())
-        if max_score > min_score:
-            for pid in program_scores:
-                program_scores[pid] = round(
-                    ((program_scores[pid] - min_score) / (max_score - min_score)) * 100, 2
-                )
-        else:
-            for pid in program_scores:
-                program_scores[pid] = 50.0
-
-    # Ensure all active programs have a score
     all_programs = db.query(AcademicProgram.id).filter(AcademicProgram.is_active == True).all()
+    program_scores: dict[int, float] = {}
     for (pid,) in all_programs:
-        if pid not in program_scores:
-            program_scores[pid] = 0.0
+        denominator = total_weights.get(pid, 0.0)
+        if denominator > 0:
+            program_scores[pid] = round(
+                100 * matched_weights.get(pid, 0.0) / denominator, 2
+            )
 
     return program_scores

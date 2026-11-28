@@ -137,9 +137,9 @@ class RecommendedProgram(Base):
         nullable=False,
     )
 
-    career_component: Mapped[float] = mapped_column(
+    career_component: Mapped[float | None] = mapped_column(
         Float,
-        nullable=False,
+        nullable=True,
     )
 
     explanation: Mapped[str | None] = mapped_column(

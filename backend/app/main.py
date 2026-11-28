@@ -1,9 +1,5 @@
 from fastapi import FastAPI
-from app.routes.student import router as student_router
-from app.routes.interest import router as interest_router
-from app.routes.assessment import router as assessment_router
-from app.routes.attempt import router as attempt_router
-from app.routes.result import router as result_router
+from app.routes.router import api_router
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
@@ -25,11 +21,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(student_router)
-app.include_router(interest_router)
-app.include_router(assessment_router)
-app.include_router(attempt_router)
-app.include_router(result_router)
+app.include_router(api_router)
 
 
 @app.get("/")

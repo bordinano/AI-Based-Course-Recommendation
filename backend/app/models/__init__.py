@@ -12,6 +12,8 @@ from app.models.school_program import SchoolProgram
 from app.models.scoring_matrix import (
     ScoringMatrixVersion,
     AptitudeWeight,
+    ProgramAptitudeWeight,
+    RecommendationComponentWeight,
     InterestWeight,
     CareerWeight,
 )
@@ -36,6 +38,8 @@ __all__ = [
     "SchoolProgram",
     "ScoringMatrixVersion",
     "AptitudeWeight",
+    "ProgramAptitudeWeight",
+    "RecommendationComponentWeight",
     "InterestWeight",
     "CareerWeight",
     "AssessmentResult",
